@@ -290,6 +290,12 @@ class TestClassifyErrorType:
             "worker pod-4013 restarted",
             "Backfill wrote 8404 rows",
             "checkpoint 24290 committed",
+            # Thousands separators: the boundary alone does not help here,
+            # because a comma is not a word character.
+            "Processed 1,429 records",
+            "saw 40,404 rows",
+            "429,000 requests queued",
+            "wrote 1,401 files",
         ],
     )
     def test_status_codes_inside_larger_numbers_are_not_errors(self, message):
@@ -309,6 +315,8 @@ class TestClassifyErrorType:
             ("code: 401,", "AuthenticationError"),
             ("status=404 not found", "ResourceNotFound"),
             ("[404] missing", "ResourceNotFound"),
+            # A trailing comma that is not a group separator is still a code.
+            ("429, retrying", "RateLimited"),
         ],
     )
     def test_standalone_status_codes_still_classify(self, message, expected):

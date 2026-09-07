@@ -23,6 +23,7 @@ log format already used by ``tracer_logs.py`` and ``grafana_actions.py``.
 from __future__ import annotations
 
 import re
+from http import HTTPStatus
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -141,6 +142,17 @@ def deduplicate_logs(
 # Phase 2 — Structured Error Taxonomy
 # ---------------------------------------------------------------------------
 
+
+def _bare_status(*codes: HTTPStatus) -> str:
+    """Match a status code standing alone, not inside a larger or grouped number.
+
+    A word boundary alone still matches inside a thousands-grouped value,
+    because the separator is not a word character: ``429`` within ``1,429``.
+    """
+    alternatives = "|".join(str(int(code)) for code in codes)
+    return rf"(?<!\d,)\b(?:{alternatives})\b(?!,\d)"
+
+
 # Broad error-type buckets derived from the message text
 _ERROR_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("ConnectionTimeout", re.compile(r"timeout|timed?\s*out", re.IGNORECASE)),
@@ -149,7 +161,9 @@ _ERROR_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "AuthenticationError",
         re.compile(
-            r"auth(entication|orization)?\s*(fail|error|denied)|\b401\b|\b403\b", re.IGNORECASE
+            rf"auth(entication|orization)?\s*(fail|error|denied)"
+            rf"|{_bare_status(HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)}",
+            re.IGNORECASE,
         ),
     ),
     (
@@ -157,7 +171,12 @@ _ERROR_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(r"(out\s*of\s*memory|oom\s*kill|memory\s*(error|exceed|limit))", re.IGNORECASE),
     ),
     ("DiskFull", re.compile(r"(no\s*space|disk\s*full|storage\s*(full|limit))", re.IGNORECASE)),
-    ("RateLimited", re.compile(r"rate\s*limit|throttl|\b429\b", re.IGNORECASE)),
+    (
+        "RateLimited",
+        re.compile(
+            rf"rate\s*limit|throttl|{_bare_status(HTTPStatus.TOO_MANY_REQUESTS)}", re.IGNORECASE
+        ),
+    ),
     (
         "SchemaValidation",
         re.compile(
@@ -176,7 +195,10 @@ _ERROR_TYPE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "ResourceNotFound",
-        re.compile(r"(not\s*found|\b404\b|no\s*such\s*(file|key|bucket))", re.IGNORECASE),
+        re.compile(
+            rf"(not\s*found|{_bare_status(HTTPStatus.NOT_FOUND)}|no\s*such\s*(file|key|bucket))",
+            re.IGNORECASE,
+        ),
     ),
     (
         "SyntaxError",
